@@ -1367,3 +1367,15 @@ add_filter( 'woocommerce_cart_shipping_packages', function ( $packages ) {
 	}
 	return $packages;
 } );
+
+// Privacy policy link (footer, checkout terms text, registration form)
+// should point to the page in the visitor's language.
+add_filter( 'option_wp_page_for_privacy_policy', function ( $id ) {
+	if ( $id && ! is_admin() && function_exists( 'pll_get_post' ) ) {
+		$translated = pll_get_post( (int) $id );
+		if ( $translated ) {
+			return $translated;
+		}
+	}
+	return $id;
+} );
