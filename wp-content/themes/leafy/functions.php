@@ -49,13 +49,27 @@ add_action( 'wp_enqueue_scripts', function () {
 	wp_dequeue_script( 'wc-order-attribution' );
 }, 100 );
 
-// Product gallery zoom/slider/lightbox (PhotoSwipe + FlexSlider, ~70KB) only
-// earn their keep with multiple images - our products ship with one each.
+// Product gallery: every product now has two images (Leafy packshot +
+// a lifestyle photo of the tea), so keep FlexSlider for the clickable
+// thumbnail strip. Zoom + the PhotoSwipe lightbox stay off (~50KB that
+// adds little at these image sizes).
 add_action( 'wp_loaded', function () {
 	remove_theme_support( 'wc-product-gallery-zoom' );
-	remove_theme_support( 'wc-product-gallery-slider' );
 	remove_theme_support( 'wc-product-gallery-lightbox' );
+	add_theme_support( 'wc-product-gallery-slider' );
 } );
+
+/* -------------------------------------------------------------------
+ * Tiny EN/DA helper for theme-owned UI text. Polylang switches the
+ * locale per page, so WooCommerce's own strings already come from the
+ * Danish language pack - this covers the strings the theme prints.
+ * ---------------------------------------------------------------- */
+function leafy_is_da() {
+	return function_exists( 'pll_current_language' ) && 'da' === pll_current_language();
+}
+function leafy_t( $en, $da ) {
+	return leafy_is_da() ? $da : $en;
+}
 
 // Stripe's JS (~1.2MB) otherwise preloads on every product/cart page "just
 // in case" a payment button is shown there, even with express checkout off.
@@ -149,7 +163,7 @@ function storefront_site_title_or_logo( $echo = true ) {
 	$html .= '</a></' . esc_attr( $tag ) . '>';
 
 	if ( '' !== get_bloginfo( 'description' ) ) {
-		$html .= '<p class="site-description">' . esc_html( get_bloginfo( 'description', 'display' ) ) . '</p>';
+		$html .= '<p class="site-description">' . esc_html( leafy_t( get_bloginfo( 'description', 'display' ), 'Løs te af høj kvalitet og tilbehør' ) ) . '</p>';
 	}
 
 	if ( ! $echo ) {
@@ -183,8 +197,8 @@ function leafy_header_account() {
 add_action( 'storefront_header', 'leafy_top_bar', 1 );
 function leafy_top_bar() {
 	echo '<div class="leafy-top-bar">';
-	echo esc_html__( 'Free shipping in Denmark over 500 DKK', 'leafy' ) . ' &middot; ';
-	echo '<a href="' . esc_url( get_permalink( wc_get_page_id( 'shop' ) ) ) . '">' . esc_html__( 'Shop loose leaf tea', 'leafy' ) . '</a>';
+	echo esc_html( leafy_t( 'Free shipping in Denmark over 500 DKK', 'Gratis fragt i Danmark over 500 kr.' ) ) . ' &middot; ';
+	echo '<a href="' . esc_url( leafy_shop_url() ) . '">' . esc_html( leafy_t( 'Shop loose leaf tea', 'Køb løs te' ) ) . '</a>';
 
 	if ( function_exists( 'pll_the_languages' ) ) {
 		$languages = pll_the_languages( array( 'raw' => 1 ) );
@@ -342,23 +356,183 @@ function leafy_handle_newsletter_signup() {
 }
 
 /* -------------------------------------------------------------------
- * Simple contact form shortcode
+ * Contact page: [leafy_contact_page] renders the whole page (intro,
+ * quick-contact cards, form + FAQ) in the visitor's language.
+ * [leafy_contact_form] still renders just the form.
  * ---------------------------------------------------------------- */
-add_shortcode( 'leafy_contact_form', function () {
+define( 'LEAFY_CONTACT_EMAIL', 'hello@leafytea.example' );
+define( 'LEAFY_CONTACT_ADDRESS', 'Nørrebrogade 45, 2200 København N' );
+
+function leafy_contact_topics() {
+	return array(
+		'order'     => leafy_t( 'An order I placed', 'En ordre, jeg har afgivet' ),
+		'product'   => leafy_t( 'Choosing a tea', 'Hjælp til at vælge te' ),
+		'wholesale' => leafy_t( 'Wholesale / cafés', 'Engros / caféer' ),
+		'other'     => leafy_t( 'Something else', 'Noget andet' ),
+	);
+}
+
+add_shortcode( 'leafy_contact_form', 'leafy_render_contact_form' );
+function leafy_render_contact_form() {
+	$status = isset( $_GET['leafy_contact'] ) ? sanitize_key( $_GET['leafy_contact'] ) : '';
+	$topic  = isset( $_GET['topic'] ) ? sanitize_key( $_GET['topic'] ) : '';
 	ob_start();
-	$status = isset( $_GET['leafy_contact'] ) ? sanitize_text_field( $_GET['leafy_contact'] ) : '';
+
 	if ( 'success' === $status ) {
-		echo '<p class="leafy-form-notice woocommerce-message">' . esc_html__( 'Thanks for reaching out - we will reply within 1-2 business days.', 'leafy' ) . '</p>';
+		?>
+		<div class="leafy-contact-success" role="status" tabindex="-1" id="leafy-contact-result">
+			<span class="icon-badge"><?php echo leafy_icon( 'envelope' ); ?></span>
+			<h2><?php echo esc_html( leafy_t( 'Thanks - your message is on its way!', 'Tak - din besked er sendt!' ) ); ?></h2>
+			<p><?php echo esc_html( leafy_t( 'We usually reply within one business day. Keep an eye on your inbox (and the spam folder, just in case).', 'Vi svarer normalt inden for én hverdag. Hold øje med din indbakke (og spam-mappen, for en sikkerheds skyld).' ) ); ?></p>
+			<a class="button" href="<?php echo esc_url( leafy_shop_url() ); ?>"><?php echo esc_html( leafy_t( 'Back to the shop', 'Tilbage til butikken' ) ); ?></a>
+		</div>
+		<?php
+		return ob_get_clean();
+	}
+
+	if ( 'error' === $status ) {
+		echo '<p class="leafy-contact-error" role="alert" id="leafy-contact-result">' . esc_html( leafy_t( 'Please fill in your name, a valid email address and a message.', 'Udfyld venligst navn, en gyldig e-mailadresse og en besked.' ) ) . '</p>';
 	}
 	?>
-	<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" class="leafy-contact-form">
+	<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" class="leafy-contact-form" novalidate>
 		<input type="hidden" name="action" value="leafy_contact_submit">
 		<?php wp_nonce_field( 'leafy_contact', 'leafy_contact_nonce' ); ?>
-		<p><label><?php esc_html_e( 'Name', 'leafy' ); ?><br><input type="text" name="leafy_name" required style="width:100%;padding:.6em;border-radius:8px;border:1px solid #eee;"></label></p>
-		<p><label><?php esc_html_e( 'Email', 'leafy' ); ?><br><input type="email" name="leafy_email" required style="width:100%;padding:.6em;border-radius:8px;border:1px solid #eee;"></label></p>
-		<p><label><?php esc_html_e( 'Message', 'leafy' ); ?><br><textarea name="leafy_message" rows="5" required style="width:100%;padding:.6em;border-radius:8px;border:1px solid #eee;"></textarea></label></p>
-		<p><button type="submit" class="button"><?php esc_html_e( 'Send Message', 'leafy' ); ?></button></p>
+
+		<fieldset class="leafy-topics">
+			<legend><?php echo esc_html( leafy_t( 'What can we help with?', 'Hvad kan vi hjælpe med?' ) ); ?></legend>
+			<?php $first = true; foreach ( leafy_contact_topics() as $key => $label ) : ?>
+				<label class="leafy-topic">
+					<input type="radio" name="leafy_topic" value="<?php echo esc_attr( $key ); ?>" <?php checked( $topic ? $topic === $key : $first ); ?>>
+					<span><?php echo esc_html( $label ); ?></span>
+				</label>
+			<?php $first = false; endforeach; ?>
+		</fieldset>
+
+		<div class="leafy-field-row">
+			<p class="leafy-field">
+				<label for="leafy-name"><?php echo esc_html( leafy_t( 'Your name', 'Dit navn' ) ); ?></label>
+				<input type="text" id="leafy-name" name="leafy_name" autocomplete="name" required>
+			</p>
+			<p class="leafy-field">
+				<label for="leafy-email"><?php echo esc_html( leafy_t( 'Email address', 'E-mailadresse' ) ); ?></label>
+				<input type="email" id="leafy-email" name="leafy_email" autocomplete="email" required>
+			</p>
+		</div>
+		<p class="leafy-field leafy-field--order">
+			<label for="leafy-order"><?php echo esc_html( leafy_t( 'Order number', 'Ordrenummer' ) ); ?> <span class="optional"><?php echo esc_html( leafy_t( '(optional)', '(valgfrit)' ) ); ?></span></label>
+			<input type="text" id="leafy-order" name="leafy_order" inputmode="numeric" placeholder="<?php echo esc_attr( leafy_t( 'e.g. 1042', 'fx 1042' ) ); ?>">
+		</p>
+		<p class="leafy-field">
+			<label for="leafy-message"><?php echo esc_html( leafy_t( 'Message', 'Besked' ) ); ?></label>
+			<textarea id="leafy-message" name="leafy_message" rows="6" required placeholder="<?php echo esc_attr( leafy_t( 'How can we help?', 'Hvordan kan vi hjælpe?' ) ); ?>"></textarea>
+		</p>
+		<?php // Honeypot: real visitors never see or fill this field. ?>
+		<p class="leafy-hp" aria-hidden="true"><label>Website <input type="text" name="leafy_website" tabindex="-1" autocomplete="off"></label></p>
+
+		<div class="leafy-form-footer">
+			<button type="submit" class="button"><?php echo esc_html( leafy_t( 'Send message', 'Send besked' ) ); ?></button>
+			<p class="leafy-form-privacy"><?php echo esc_html( leafy_t( 'We only use your details to answer you.', 'Vi bruger kun dine oplysninger til at svare dig.' ) ); ?></p>
+		</div>
 	</form>
+	<script>
+	(function () {
+		var f = document.currentScript.previousElementSibling;
+		f.addEventListener('submit', function (e) {
+			var bad = null;
+			f.querySelectorAll('[required]').forEach(function (el) {
+				var ok = el.value.trim() !== '' && (el.type !== 'email' || /\S+@\S+\.\S+/.test(el.value));
+				el.closest('.leafy-field').classList.toggle('has-error', !ok);
+				el.setAttribute('aria-invalid', ok ? 'false' : 'true');
+				if (!ok && !bad) bad = el;
+			});
+			if (bad) { e.preventDefault(); bad.focus(); }
+		});
+		var r = document.getElementById('leafy-contact-result');
+		if (r) { r.scrollIntoView({ block: 'center' }); }
+	})();
+	</script>
+	<?php
+	return ob_get_clean();
+}
+
+add_shortcode( 'leafy_contact_page', function () {
+	$email      = LEAFY_CONTACT_EMAIL;
+	$maps       = 'https://www.google.com/maps/search/?api=1&query=' . rawurlencode( LEAFY_CONTACT_ADDRESS . ', Denmark' );
+	$account    = wc_get_page_permalink( 'myaccount' );
+	$returns    = leafy_page_url( (int) get_option( 'woocommerce_refund_returns_page_id' ) );
+	$photo      = wp_get_attachment_image( 147, 'large', false, array( 'class' => 'leafy-contact-hero__img', 'alt' => leafy_t( 'Shelves of loose leaf tea in the Leafy shop', 'Hylder med løs te i Leafys butik' ) ) );
+	$faq        = array(
+		array(
+			leafy_t( 'When will my order arrive?', 'Hvornår kommer min ordre?' ),
+			leafy_t( 'We pack orders within 1-2 business days. Delivery in Denmark takes 1-2 days, Europe 3-5 days and the UK, US, Canada, Australia and New Zealand 5-10 days.', 'Vi pakker ordrer inden for 1-2 hverdage. Levering i Danmark tager 1-2 dage, Europa 3-5 dage og Storbritannien, USA, Canada, Australien og New Zealand 5-10 dage.' ),
+		),
+		array(
+			leafy_t( 'Do you offer free shipping?', 'Tilbyder I gratis fragt?' ),
+			leafy_t( 'Yes - free delivery on orders over 500 kr. in Denmark and over 800 kr. in the rest of Europe.', 'Ja - gratis levering ved køb over 500 kr. i Danmark og over 800 kr. i resten af Europa.' ),
+		),
+		array(
+			leafy_t( 'Can I return something?', 'Kan jeg returnere en vare?' ),
+			sprintf( leafy_t( 'Unopened teas and unused accessories can be returned within 30 days. <a href="%s">Read the returns policy</a>.', 'Uåbnet te og ubrugt tilbehør kan returneres inden for 30 dage. <a href="%s">Læs returpolitikken</a>.' ), esc_url( $returns ) ),
+		),
+		array(
+			leafy_t( 'Which payment methods do you accept?', 'Hvilke betalingsmetoder tager I imod?' ),
+			leafy_t( 'All major debit and credit cards, paid securely through Stripe. We never see or store your card details.', 'Alle almindelige debet- og kreditkort, betalt sikkert via Stripe. Vi ser eller gemmer aldrig dine kortoplysninger.' ),
+		),
+		array(
+			leafy_t( 'Do you sell wholesale to cafés?', 'Sælger I engros til caféer?' ),
+			leafy_t( 'We do. Choose "Wholesale / cafés" in the form and tell us a little about your place - we will send our wholesale price list.', 'Ja. Vælg "Engros / caféer" i formularen og fortæl lidt om jeres sted - så sender vi vores engrosprisliste.' ),
+		),
+	);
+	ob_start();
+	?>
+	<section class="leafy-contact-hero">
+		<div class="leafy-contact-hero__text">
+			<span class="leafy-eyebrow"><?php echo esc_html( leafy_t( 'Contact', 'Kontakt' ) ); ?></span>
+			<h1><?php echo esc_html( leafy_t( 'We\'d love to hear from you', 'Vi hører gerne fra dig' ) ); ?></h1>
+			<p><?php echo esc_html( leafy_t( 'Questions about an order, help choosing a tea or a wholesale enquiry - a real person from our Copenhagen team will get back to you.', 'Spørgsmål om en ordre, hjælp til at vælge te eller en engrosforespørgsel - en rigtig person fra vores team i København vender tilbage til dig.' ) ); ?></p>
+			<p class="leafy-reply-time"><span class="dot" aria-hidden="true"></span><?php echo esc_html( leafy_t( 'We usually reply within 1 business day', 'Vi svarer normalt inden for 1 hverdag' ) ); ?></p>
+		</div>
+		<?php if ( $photo ) : ?><div class="leafy-contact-hero__media"><?php echo $photo; // phpcs:ignore -- core image markup. ?></div><?php endif; ?>
+	</section>
+
+	<div class="leafy-contact-cards">
+		<a class="leafy-contact-card" href="mailto:<?php echo esc_attr( $email ); ?>">
+			<span class="icon-badge"><?php echo leafy_icon( 'envelope' ); ?></span>
+			<strong><?php echo esc_html( leafy_t( 'Email us', 'Skriv til os' ) ); ?></strong>
+			<span><?php echo esc_html( $email ); ?></span>
+		</a>
+		<a class="leafy-contact-card" href="<?php echo esc_url( $maps ); ?>" target="_blank" rel="noopener">
+			<span class="icon-badge"><?php echo leafy_icon( 'globe' ); ?></span>
+			<strong><?php echo esc_html( leafy_t( 'Find us', 'Find os' ) ); ?></strong>
+			<span><?php echo esc_html( LEAFY_CONTACT_ADDRESS ); ?></span>
+			<em><?php echo esc_html( leafy_t( 'Open in Google Maps', 'Åbn i Google Maps' ) ); ?> &rarr;</em>
+		</a>
+		<a class="leafy-contact-card" href="<?php echo esc_url( $account ); ?>">
+			<span class="icon-badge"><?php echo leafy_icon( 'cycle' ); ?></span>
+			<strong><?php echo esc_html( leafy_t( 'Track an order', 'Følg en ordre' ) ); ?></strong>
+			<span><?php echo esc_html( leafy_t( 'See order status and history in your account', 'Se ordrestatus og historik på din konto' ) ); ?></span>
+		</a>
+	</div>
+
+	<div class="leafy-contact-main">
+		<div class="leafy-contact-form-card">
+			<h2><?php echo esc_html( leafy_t( 'Send us a message', 'Send os en besked' ) ); ?></h2>
+			<?php echo leafy_render_contact_form(); // phpcs:ignore -- escaped inside. ?>
+		</div>
+		<aside class="leafy-contact-faq">
+			<h2><?php echo esc_html( leafy_t( 'Quick answers', 'Hurtige svar' ) ); ?></h2>
+			<?php foreach ( $faq as $i => $qa ) : ?>
+				<details<?php echo 0 === $i ? ' open' : ''; ?>>
+					<summary><?php echo esc_html( $qa[0] ); ?></summary>
+					<p><?php echo wp_kses( $qa[1], array( 'a' => array( 'href' => array() ) ) ); ?></p>
+				</details>
+			<?php endforeach; ?>
+			<div class="leafy-contact-note">
+				<strong><?php echo esc_html( leafy_t( 'Hand-packed in Copenhagen', 'Pakket i hånden i København' ) ); ?></strong>
+				<span><?php echo esc_html( leafy_t( 'Our team answers every message ourselves - no bots, no call centre.', 'Vores team besvarer selv alle beskeder - ingen robotter, intet callcenter.' ) ); ?></span>
+			</div>
+		</aside>
+	</div>
 	<?php
 	return ob_get_clean();
 } );
@@ -366,27 +540,41 @@ add_shortcode( 'leafy_contact_form', function () {
 add_action( 'admin_post_leafy_contact_submit', 'leafy_handle_contact_submit' );
 add_action( 'admin_post_nopriv_leafy_contact_submit', 'leafy_handle_contact_submit' );
 function leafy_handle_contact_submit() {
-	$redirect = wp_get_referer() ? wp_get_referer() : home_url( '/' );
+	$redirect = remove_query_arg( array( 'leafy_contact', 'topic' ), wp_get_referer() ? wp_get_referer() : home_url( '/' ) );
 
 	if ( ! isset( $_POST['leafy_contact_nonce'] ) || ! wp_verify_nonce( $_POST['leafy_contact_nonce'], 'leafy_contact' ) ) {
 		wp_safe_redirect( $redirect );
 		exit;
 	}
 
-	$name    = sanitize_text_field( wp_unslash( $_POST['leafy_name'] ?? '' ) );
-	$email   = sanitize_email( wp_unslash( $_POST['leafy_email'] ?? '' ) );
-	$message = sanitize_textarea_field( wp_unslash( $_POST['leafy_message'] ?? '' ) );
-
-	if ( $name && is_email( $email ) && $message ) {
-		wp_mail(
-			get_option( 'admin_email' ),
-			'New contact message from ' . $name,
-			$message . "\n\nFrom: {$name} <{$email}>",
-			array( 'Reply-To: ' . $email )
-		);
+	// Honeypot filled in = bot. Pretend it worked, send nothing.
+	if ( ! empty( $_POST['leafy_website'] ) ) {
+		wp_safe_redirect( add_query_arg( 'leafy_contact', 'success', $redirect ) );
+		exit;
 	}
 
-	wp_safe_redirect( add_query_arg( 'leafy_contact', 'success', $redirect ) );
+	$topics  = leafy_contact_topics();
+	$topic   = sanitize_key( wp_unslash( $_POST['leafy_topic'] ?? 'other' ) );
+	$topic   = isset( $topics[ $topic ] ) ? $topic : 'other';
+	$name    = sanitize_text_field( wp_unslash( $_POST['leafy_name'] ?? '' ) );
+	$email   = sanitize_email( wp_unslash( $_POST['leafy_email'] ?? '' ) );
+	$order   = sanitize_text_field( wp_unslash( $_POST['leafy_order'] ?? '' ) );
+	$message = sanitize_textarea_field( wp_unslash( $_POST['leafy_message'] ?? '' ) );
+
+	if ( ! $name || ! is_email( $email ) || ! $message ) {
+		wp_safe_redirect( add_query_arg( array( 'leafy_contact' => 'error', 'topic' => $topic ), $redirect ) . '#leafy-contact-result' );
+		exit;
+	}
+
+	$body = $message . "\n\n---\nTopic: {$topics[ $topic ]}\n" . ( $order ? "Order: #{$order}\n" : '' ) . "From: {$name} <{$email}>";
+	wp_mail(
+		get_option( 'admin_email' ),
+		sprintf( '[Leafy] %s - %s', $topics[ $topic ], $name ),
+		$body,
+		array( 'Reply-To: ' . $name . ' <' . $email . '>' )
+	);
+
+	wp_safe_redirect( add_query_arg( 'leafy_contact', 'success', $redirect ) . '#leafy-contact-result' );
 	exit;
 }
 
@@ -494,7 +682,7 @@ function leafy_social_icon( $name ) {
 add_shortcode( 'leafy_homepage', 'leafy_render_homepage' );
 function leafy_render_homepage() {
 	ob_start();
-	$shop_url = get_permalink( wc_get_page_id( 'shop' ) );
+	$shop_url = leafy_shop_url();
 	?>
 
 	<section class="leafy-hero">
@@ -620,7 +808,7 @@ function leafy_render_homepage() {
 add_shortcode( 'leafy_homepage_da', 'leafy_render_homepage_da' );
 function leafy_render_homepage_da() {
 	ob_start();
-	$shop_url = get_permalink( wc_get_page_id( 'shop' ) );
+	$shop_url = leafy_shop_url();
 	?>
 
 	<section class="leafy-hero">
@@ -729,6 +917,7 @@ function leafy_find_page( $title ) {
 		'post_status'    => 'publish',
 		'posts_per_page' => 1,
 		'no_found_rows'  => true,
+		'lang'           => '', // look up by the English title in any language (Polylang)
 	) );
 	$cache[ $title ] = $query->have_posts() ? $query->posts[0] : null;
 	return $cache[ $title ];
@@ -743,44 +932,47 @@ add_action( 'storefront_footer', function () {
 }, 0 );
 add_action( 'storefront_footer', 'leafy_custom_footer', 10 );
 function leafy_custom_footer() {
-	$shop_url = get_permalink( wc_get_page_id( 'shop' ) );
+	$links_shop = array(
+		array( leafy_shop_url(), leafy_t( 'All Teas', 'Al vores te' ) ),
+		array( wc_get_cart_url(), leafy_t( 'Cart', 'Kurv' ) ),
+		array( wc_get_page_permalink( 'myaccount' ), leafy_t( 'My Account', 'Min konto' ) ),
+	);
+	$links_company = array(
+		array( leafy_page_url( leafy_find_page( 'About Us' ) ), leafy_t( 'About Us', 'Om os' ) ),
+		array( leafy_page_url( leafy_find_page( 'Contact' ) ), leafy_t( 'Contact', 'Kontakt' ) ),
+		array( leafy_page_url( (int) get_option( 'wp_page_for_privacy_policy' ) ?: leafy_find_page( 'Privacy Policy' ) ), leafy_t( 'Privacy Policy', 'Privatlivspolitik' ) ),
+		array( leafy_page_url( (int) get_option( 'woocommerce_refund_returns_page_id' ) ), leafy_t( 'Returns & Refunds', 'Retur og refusion' ) ),
+	);
 	?>
 	<div class="leafy-footer-widgets">
 		<div>
 			<div class="leafy-footer-badge"><?php echo leafy_badge_svg( '#ffffff', '#c9a86a', '#2f4a3c', 88 ); ?></div>
-			<p><?php esc_html_e( 'Whole-leaf tea and brewing accessories, hand-packed in Copenhagen.', 'leafy' ); ?></p>
+			<p><?php echo esc_html( leafy_t( 'Whole-leaf tea and brewing accessories, hand-packed in Copenhagen.', 'Helbladet te og tilbehør, pakket i hånden i København.' ) ); ?></p>
 			<div class="leafy-footer-social">
 				<a href="https://instagram.com" target="_blank" rel="noopener" aria-label="Instagram"><?php echo leafy_social_icon( 'instagram' ); ?></a>
 				<a href="https://facebook.com" target="_blank" rel="noopener" aria-label="Facebook"><?php echo leafy_social_icon( 'facebook' ); ?></a>
 				<a href="https://pinterest.com" target="_blank" rel="noopener" aria-label="Pinterest"><?php echo leafy_social_icon( 'pinterest' ); ?></a>
 			</div>
 		</div>
+		<?php foreach ( array( array( leafy_t( 'Shop', 'Butik' ), $links_shop ), array( leafy_t( 'Company', 'Om Leafy' ), $links_company ) ) as $col ) : ?>
 		<div>
-			<h3><?php esc_html_e( 'Shop', 'leafy' ); ?></h3>
+			<h3><?php echo esc_html( $col[0] ); ?></h3>
 			<p>
-				<a href="<?php echo esc_url( $shop_url ); ?>"><?php esc_html_e( 'All Teas', 'leafy' ); ?></a><br>
-				<a href="<?php echo esc_url( get_permalink( wc_get_page_id( 'cart' ) ) ); ?>"><?php esc_html_e( 'Cart', 'leafy' ); ?></a><br>
-				<a href="<?php echo esc_url( get_permalink( wc_get_page_id( 'myaccount' ) ) ); ?>"><?php esc_html_e( 'My Account', 'leafy' ); ?></a>
+				<?php foreach ( $col[1] as $link ) : if ( empty( $link[0] ) ) { continue; } ?>
+					<a href="<?php echo esc_url( $link[0] ); ?>"><?php echo esc_html( $link[1] ); ?></a><br>
+				<?php endforeach; ?>
 			</p>
 		</div>
+		<?php endforeach; ?>
 		<div>
-			<h3><?php esc_html_e( 'Company', 'leafy' ); ?></h3>
-			<p>
-				<?php $about = leafy_find_page( 'About Us' ); if ( $about ) : ?><a href="<?php echo esc_url( get_permalink( $about ) ); ?>"><?php esc_html_e( 'About Us', 'leafy' ); ?></a><br><?php endif; ?>
-				<?php $contact = leafy_find_page( 'Contact' ); if ( $contact ) : ?><a href="<?php echo esc_url( get_permalink( $contact ) ); ?>"><?php esc_html_e( 'Contact', 'leafy' ); ?></a><br><?php endif; ?>
-				<?php $priv = leafy_find_page( 'Privacy Policy' ); if ( $priv ) : ?><a href="<?php echo esc_url( get_permalink( $priv ) ); ?>"><?php esc_html_e( 'Privacy Policy', 'leafy' ); ?></a><br><?php endif; ?>
-				<?php $ret = leafy_find_page( 'Refund and Returns Policy' ); if ( $ret ) : ?><a href="<?php echo esc_url( get_permalink( $ret ) ); ?>"><?php esc_html_e( 'Returns Policy', 'leafy' ); ?></a><?php endif; ?>
-			</p>
-		</div>
-		<div>
-			<h3><?php esc_html_e( 'Newsletter', 'leafy' ); ?></h3>
-			<p><?php esc_html_e( '10% off your first order when you subscribe.', 'leafy' ); ?></p>
-			<a class="button alt" href="<?php echo esc_url( home_url( '/#newsletter' ) ); ?>"><?php esc_html_e( 'Subscribe', 'leafy' ); ?></a>
-			<p class="leafy-payment-icons"><?php esc_html_e( 'Secure payment via Stripe', 'leafy' ); ?></p>
+			<h3><?php echo esc_html( leafy_t( 'Newsletter', 'Nyhedsbrev' ) ); ?></h3>
+			<p><?php echo esc_html( leafy_t( '10% off your first order when you subscribe.', '10% rabat på din første ordre, når du tilmelder dig.' ) ); ?></p>
+			<a class="button alt" href="<?php echo esc_url( leafy_page_url( (int) get_option( 'page_on_front' ) ) . '#newsletter' ); ?>"><?php echo esc_html( leafy_t( 'Subscribe', 'Tilmeld' ) ); ?></a>
+			<p class="leafy-payment-icons"><?php echo esc_html( leafy_t( 'Secure payment via Stripe', 'Sikker betaling via Stripe' ) ); ?></p>
 		</div>
 	</div>
 	<div class="leafy-footer-bottom">
-		&copy; <?php echo esc_html( date( 'Y' ) ); ?> <?php bloginfo( 'name' ); ?> &middot; <?php esc_html_e( 'All rights reserved.', 'leafy' ); ?>
+		&copy; <?php echo esc_html( date( 'Y' ) ); ?> <?php bloginfo( 'name' ); ?> &middot; <?php echo esc_html( leafy_t( 'All rights reserved.', 'Alle rettigheder forbeholdes.' ) ); ?>
 	</div>
 	<?php
 }
@@ -827,7 +1019,16 @@ function leafy_shop_header_banner() {
 	}
 	echo '<div class="leafy-shop-header"><h1>';
 	woocommerce_page_title();
-	echo '</h1><p>' . esc_html__( 'Whole-leaf tea, sourced with care.', 'leafy' ) . '</p></div>';
+	$sub = leafy_t( 'Whole-leaf tea and brewing accessories, hand-packed in Copenhagen.', 'Helbladet te og tilbehør, pakket i hånden i København.' );
+	if ( is_product_category() ) {
+		$term = get_queried_object();
+		if ( $term && ! empty( $term->description ) ) {
+			$sub = wp_strip_all_tags( $term->description );
+		}
+	}
+	echo '</h1><p>' . esc_html( $sub ) . '</p>';
+	leafy_category_pills();
+	echo '</div>';
 }
 // Breadcrumbs removed site-wide (WooCommerce pages and everywhere else
 // Storefront would print one) - the main nav + page titles already
@@ -861,4 +1062,308 @@ add_action( 'woocommerce_thankyou', function ( $order_id ) {
 	});
 	</script>
 	<?php
+} );
+
+/* -------------------------------------------------------------------
+ * Shop: category filter pills under the shop/category banner, so
+ * visitors can jump between the six ranges without the (removed)
+ * sidebar.
+ * ---------------------------------------------------------------- */
+function leafy_category_pills() {
+	$terms = get_terms( array(
+		'taxonomy'   => 'product_cat',
+		'hide_empty' => true,
+		'exclude'    => array( (int) get_option( 'default_product_cat' ) ),
+		'orderby'    => 'term_order',
+	) );
+	if ( empty( $terms ) || is_wp_error( $terms ) ) {
+		return;
+	}
+	$current = is_product_category() ? get_queried_object_id() : 0;
+	echo '<nav class="leafy-cat-pills" aria-label="' . esc_attr( leafy_t( 'Product categories', 'Produktkategorier' ) ) . '">';
+	echo '<a href="' . esc_url( leafy_shop_url() ) . '"' . ( $current ? '' : ' class="is-active" aria-current="page"' ) . '>' . esc_html( leafy_t( 'All', 'Alle' ) ) . '</a>';
+	foreach ( $terms as $term ) {
+		$active = ( $current === $term->term_id );
+		echo '<a href="' . esc_url( get_term_link( $term ) ) . '"' . ( $active ? ' class="is-active" aria-current="page"' : '' ) . '>' . esc_html( leafy_term_label( $term ) ) . '</a>';
+	}
+	echo '</nav>';
+}
+
+// Danish labels for the six product categories (category names are
+// stored in English; products and categories aren't duplicated per
+// language).
+function leafy_term_label( $term ) {
+	$da = array(
+		'green-tea'   => 'Grøn te',
+		'black-tea'   => 'Sort te',
+		'fruit-tea'   => 'Frugtte',
+		'herbal-tea'  => 'Urtete',
+		'gift-sets'   => 'Gavesæt',
+		'accessories' => 'Tilbehør',
+	);
+	return ( leafy_is_da() && isset( $da[ $term->slug ] ) ) ? $da[ $term->slug ] : $term->name;
+}
+
+// Category label above each product title in the grid.
+add_action( 'woocommerce_shop_loop_item_title', function () {
+	global $product;
+	$terms = get_the_terms( $product->get_id(), 'product_cat' );
+	if ( $terms && ! is_wp_error( $terms ) ) {
+		echo '<span class="leafy-loop-cat">' . esc_html( leafy_term_label( $terms[0] ) ) . '</span>';
+	}
+}, 5 );
+
+/* -------------------------------------------------------------------
+ * Single product: category eyebrow above the title + delivery/payment
+ * reassurance right under Add to cart (where the purchase decision is
+ * made), with the thresholds from the shipping zones.
+ * ---------------------------------------------------------------- */
+add_action( 'woocommerce_single_product_summary', function () {
+	global $product;
+	$terms = get_the_terms( $product->get_id(), 'product_cat' );
+	if ( $terms && ! is_wp_error( $terms ) ) {
+		echo '<a class="leafy-product-cat" href="' . esc_url( get_term_link( $terms[0] ) ) . '">' . esc_html( leafy_term_label( $terms[0] ) ) . '</a>';
+	}
+}, 4 );
+
+add_action( 'woocommerce_single_product_summary', 'leafy_product_trust', 35 );
+function leafy_product_trust() {
+	$items = array(
+		array( 'cycle', leafy_t( 'Ships within 1-2 business days from Copenhagen', 'Sendes inden for 1-2 hverdage fra København' ) ),
+		array( 'globe', leafy_t( 'Free delivery over 500 kr. in Denmark, 800 kr. in Europe', 'Gratis levering over 500 kr. i Danmark, 800 kr. i Europa' ) ),
+		array( 'shield', leafy_t( 'Secure card payment via Stripe', 'Sikker kortbetaling via Stripe' ) ),
+	);
+	echo '<ul class="leafy-trust">';
+	foreach ( $items as $item ) {
+		echo '<li><span class="icon-badge">' . leafy_icon( $item[0] ) . '</span><span>' . esc_html( $item[1] ) . '</span></li>';
+	}
+	echo '</ul>';
+}
+
+/* -------------------------------------------------------------------
+ * Cart + checkout: "X kr. away from free shipping" progress bar.
+ * Thresholds are read from the shipping zones' Free Shipping methods
+ * (DK 500, Europe 800), and the bar updates live from the WooCommerce
+ * blocks cart store when quantities or the country change.
+ * ---------------------------------------------------------------- */
+function leafy_free_shipping_thresholds() {
+	$map = array();
+	if ( ! class_exists( 'WC_Shipping_Zones' ) ) {
+		return $map;
+	}
+	foreach ( WC_Shipping_Zones::get_zones() as $zone_data ) {
+		$zone = new WC_Shipping_Zone( $zone_data['id'] );
+		$min  = null;
+		foreach ( $zone->get_shipping_methods( true ) as $method ) {
+			if ( 'free_shipping' === $method->id && in_array( $method->requires, array( 'min_amount', 'either' ), true ) ) {
+				$min = (float) $method->min_amount;
+			}
+		}
+		if ( null === $min ) {
+			continue;
+		}
+		foreach ( $zone->get_zone_locations() as $loc ) {
+			if ( 'country' === $loc->type ) {
+				$map[ $loc->code ] = $min;
+			}
+		}
+	}
+	return $map;
+}
+
+add_filter( 'render_block', function ( $html, $block ) {
+	if ( ! in_array( $block['blockName'], array( 'woocommerce/cart', 'woocommerce/checkout' ), true ) ) {
+		return $html;
+	}
+	$bar = '<div class="leafy-freeship" hidden aria-live="polite">'
+		. '<p class="leafy-freeship__text">' . leafy_icon( 'globe' ) . '<span class="leafy-freeship__msg"></span></p>'
+		. '<div class="leafy-freeship__track" aria-hidden="true"><div class="leafy-freeship__fill"></div></div>'
+		. '</div>';
+	return $bar . $html;
+}, 10, 2 );
+
+add_action( 'wp_footer', function () {
+	if ( ! function_exists( 'is_cart' ) || ! ( is_cart() || is_checkout() ) || is_order_received_page() ) {
+		return;
+	}
+	$cfg = array(
+		'thresholds' => leafy_free_shipping_thresholds(),
+		'fallback'   => WC()->countries->get_base_country(),
+		'currency'   => html_entity_decode( get_woocommerce_currency_symbol() ),
+		'decimals'   => wc_get_price_decimals(),
+		'away'       => leafy_t( 'You are %s away from <strong>free shipping</strong>.', 'Du mangler %s for at få <strong>gratis fragt</strong>.' ),
+		'done'       => leafy_t( 'Nice - your order ships for <strong>free</strong>!', 'Sådan - din ordre sendes <strong>gratis</strong>!' ),
+	);
+	?>
+	<script>
+	(function () {
+		var cfg = <?php echo wp_json_encode( $cfg ); ?>;
+		function fmt(v) { return v.toFixed(cfg.decimals).replace('.', ',') + ' ' + cfg.currency; }
+		function render() {
+			var bars = document.querySelectorAll('.leafy-freeship');
+			if (!bars.length || !window.wp || !wp.data || !wp.data.select('wc/store/cart')) return;
+			var cart = wp.data.select('wc/store/cart').getCartData();
+			if (!cart || !cart.totals || !cart.items) return;
+			var addr = (cart.shippingAddress && cart.shippingAddress.country) || cfg.fallback;
+			var min = cfg.thresholds[addr];
+			var unit = Math.pow(10, cart.totals.currency_minor_unit || 0);
+			var spent = (parseInt(cart.totals.total_items, 10) + parseInt(cart.totals.total_items_tax || 0, 10) - parseInt(cart.totals.total_discount || 0, 10) - parseInt(cart.totals.total_discount_tax || 0, 10)) / unit;
+			bars.forEach(function (bar) {
+				if (!min || !cart.items.length) { bar.hidden = true; return; }
+				var left = Math.max(0, min - spent);
+				bar.hidden = false;
+				bar.classList.toggle('is-done', left <= 0);
+				bar.querySelector('.leafy-freeship__msg').innerHTML = left > 0 ? cfg.away.replace('%s', '<strong>' + fmt(left) + '</strong>') : cfg.done;
+				bar.querySelector('.leafy-freeship__fill').style.width = Math.min(100, (spent / min) * 100) + '%';
+			});
+		}
+		function boot() {
+			if (!window.wp || !wp.data) return setTimeout(boot, 300);
+			wp.data.subscribe(render);
+			render();
+		}
+		document.addEventListener('DOMContentLoaded', boot);
+	})();
+	</script>
+	<?php
+}, 50 );
+
+/* -------------------------------------------------------------------
+ * My account (logged out): short intro with what an account gives
+ * you, above the Login / Register cards.
+ * ---------------------------------------------------------------- */
+add_action( 'woocommerce_before_customer_login_form', function () {
+	$perks = array(
+		array( 'cycle', leafy_t( 'Track your orders', 'Følg dine ordrer' ) ),
+		array( 'teacup', leafy_t( 'Faster checkout', 'Hurtigere betaling' ) ),
+		array( 'envelope', leafy_t( 'Subscriber-only offers', 'Eksklusive tilbud' ) ),
+	);
+	echo '<div class="leafy-account-intro"><p>' . esc_html( leafy_t( 'Log in to see your orders and saved addresses - or create an account in under a minute.', 'Log ind for at se dine ordrer og gemte adresser - eller opret en konto på under et minut.' ) ) . '</p><ul class="leafy-account-perks">';
+	foreach ( $perks as $perk ) {
+		echo '<li>' . leafy_icon( $perk[0] ) . esc_html( $perk[1] ) . '</li>';
+	}
+	echo '</ul></div>';
+} );
+
+/* -------------------------------------------------------------------
+ * Polylang (free) + WooCommerce: the Danish Kurv/Kassen/Min konto
+ * pages are translations of Cart/Checkout/My account. Point
+ * WooCommerce's page lookups at the current language's translation so
+ * is_cart()/is_checkout(), redirects and every theme link stay in the
+ * visitor's language.
+ *
+ * 'shop' is deliberately NOT mapped: the shop page is a product archive
+ * (rewrite rules are built from it), which Polylang free can't
+ * translate. The Danish "Butik" page renders the same grid via the
+ * [leafy_shop_da] shortcode instead - see leafy_shop_url().
+ * ---------------------------------------------------------------- */
+foreach ( array( 'cart', 'checkout', 'myaccount', 'terms' ) as $leafy_wc_page ) {
+	add_filter( "woocommerce_get_{$leafy_wc_page}_page_id", function ( $id ) {
+		if ( $id > 0 && function_exists( 'pll_get_post' ) && ! is_admin() ) {
+			$translated = pll_get_post( $id );
+			if ( $translated ) {
+				return $translated;
+			}
+		}
+		return $id;
+	} );
+}
+
+/* -------------------------------------------------------------------
+ * Language-aware links: the shop (Danish "Butik" page when browsing in
+ * Danish) and any page by its English ID.
+ * ---------------------------------------------------------------- */
+function leafy_shop_url() {
+	$shop_id = wc_get_page_id( 'shop' );
+	if ( leafy_is_da() && function_exists( 'pll_get_post' ) ) {
+		$da = pll_get_post( $shop_id, 'da' );
+		if ( $da ) {
+			return get_permalink( $da );
+		}
+	}
+	return get_permalink( $shop_id );
+}
+function leafy_page_url( $page ) {
+	if ( ! $page ) {
+		return '';
+	}
+	$id = is_object( $page ) ? $page->ID : (int) $page;
+	if ( function_exists( 'pll_get_post' ) ) {
+		$tr = pll_get_post( $id );
+		if ( $tr ) {
+			$id = $tr;
+		}
+	}
+	return get_permalink( $id );
+}
+
+/* -------------------------------------------------------------------
+ * [leafy_shop_da] - Danish shop page: same banner, category pills and
+ * product grid as the English shop archive.
+ * ---------------------------------------------------------------- */
+add_shortcode( 'leafy_shop_da', function () {
+	ob_start();
+	echo '<div class="leafy-shop-header"><h1>Butik</h1><p>' . esc_html( leafy_t( 'Whole-leaf tea and brewing accessories, hand-packed in Copenhagen.', 'Helbladet te og tilbehør, pakket i hånden i København.' ) ) . '</p>';
+	leafy_category_pills();
+	echo '</div>';
+	echo do_shortcode( '[products limit="16" columns="3" orderby="title" order="ASC" paginate="true"]' );
+	return ob_get_clean();
+} );
+// The page title is already in the banner - hide Storefront's duplicate.
+add_action( 'storefront_page', function () {
+	$content = is_page() ? (string) get_post_field( 'post_content', get_queried_object_id() ) : '';
+	if ( has_shortcode( $content, 'leafy_shop_da' ) || has_shortcode( $content, 'leafy_contact_page' ) ) {
+		remove_action( 'storefront_page', 'storefront_page_header', 10 );
+	}
+}, 0 );
+
+/* -------------------------------------------------------------------
+ * Header cart: show just the item count in the badge ("2") instead of
+ * Storefront's "2 items", which has no Danish translation and was too
+ * wide for the badge. Pluggable function in Storefront.
+ * ---------------------------------------------------------------- */
+function storefront_cart_link() {
+	if ( ! function_exists( 'WC' ) || ! WC()->cart ) {
+		return;
+	}
+	$count = WC()->cart->get_cart_contents_count();
+	$label = sprintf( leafy_t( 'Cart: %d items', 'Kurv: %d varer' ), $count );
+	?>
+	<a class="cart-contents" href="<?php echo esc_url( wc_get_cart_url() ); ?>" aria-label="<?php echo esc_attr( $label ); ?>" title="<?php echo esc_attr( $label ); ?>">
+		<?php echo wp_kses_post( WC()->cart->get_cart_subtotal() ); ?> <span class="count"><?php echo esc_html( $count ); ?></span>
+	</a>
+	<?php
+}
+
+/* -------------------------------------------------------------------
+ * Shipping method names are stored once (English) in the zones -
+ * translate them for Danish visitors at checkout.
+ * ---------------------------------------------------------------- */
+add_filter( 'woocommerce_package_rates', function ( $rates ) {
+	if ( ! leafy_is_da() ) {
+		return $rates;
+	}
+	$da = array(
+		'Home Delivery (1-2 days)'           => 'Levering til døren (1-2 dage)',
+		'Free Delivery'                      => 'Gratis levering',
+		'European Shipping (3-5 days)'       => 'Forsendelse i Europa (3-5 dage)',
+		'Free European Shipping'             => 'Gratis forsendelse i Europa',
+		'International Shipping (5-10 days)' => 'International forsendelse (5-10 dage)',
+		'Rest of World Shipping (7-14 days)' => 'Forsendelse til resten af verden (7-14 dage)',
+	);
+	foreach ( $rates as $rate ) {
+		$label = $rate->get_label();
+		if ( isset( $da[ $label ] ) ) {
+			$rate->set_label( $da[ $label ] );
+		}
+	}
+	return $rates;
+}, 20 );
+// Rates are cached per package hash - include the language so switching
+// EN/DA recalculates them with the right labels.
+add_filter( 'woocommerce_cart_shipping_packages', function ( $packages ) {
+	foreach ( $packages as $i => $package ) {
+		$packages[ $i ]['leafy_lang'] = leafy_is_da() ? 'da' : 'en';
+	}
+	return $packages;
 } );
