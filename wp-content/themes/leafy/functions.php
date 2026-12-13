@@ -77,6 +77,29 @@ function leafy_t( $en, $da ) {
 add_filter( 'wc_stripe_load_scripts_on_product_page_when_prbs_disabled', '__return_false' );
 add_filter( 'wc_stripe_load_scripts_on_cart_page_when_prbs_disabled', '__return_false' );
 
+// The filters above only cover the classic cart. The Cart *block* loads
+// Stripe through its blocks integration (stripe.js ~1.2MB + upe-blocks.js
+// ~260KB) even though no payment or express button is shown on the cart
+// (Link/express buttons are limited to the checkout in Stripe settings).
+// The block adds them as *dependencies* of its own script while rendering,
+// so take them out of that dependency list right before the footer
+// scripts are printed (cart page only - the checkout keeps Stripe).
+add_action( 'wp_footer', function () {
+	if ( ! function_exists( 'is_cart' ) || ! is_cart() ) {
+		return;
+	}
+	global $wp_scripts;
+	$stripe = array( 'wc-stripe-blocks-integration', 'stripe', 'wc_stripe_express_checkout' );
+	foreach ( $wp_scripts->registered as $script ) {
+		if ( ! empty( $script->deps ) && array_intersect( $script->deps, $stripe ) ) {
+			$script->deps = array_values( array_diff( $script->deps, $stripe ) );
+		}
+	}
+	foreach ( $stripe as $handle ) {
+		wp_dequeue_script( $handle );
+	}
+}, 1 );
+
 // Real product/lifestyle photography compresses much better than the
 // WordPress default (82%) without a visible quality difference at the
 // sizes these actually render at - this alone saves ~25% per thumbnail.
@@ -1306,7 +1329,7 @@ add_shortcode( 'leafy_shop_da', function () {
 	echo '<div class="leafy-shop-header"><h1>Butik</h1><p>' . esc_html( leafy_t( 'Whole-leaf tea and brewing accessories, hand-packed in Copenhagen.', 'Helbladet te og tilbehør, pakket i hånden i København.' ) ) . '</p>';
 	leafy_category_pills();
 	echo '</div>';
-	echo do_shortcode( '[products limit="16" columns="3" orderby="title" order="ASC" paginate="true"]' );
+	echo do_shortcode( '[products limit="12" columns="3" orderby="title" order="ASC" paginate="true"]' );
 	return ob_get_clean();
 } );
 // The page title is already in the banner - hide Storefront's duplicate.
